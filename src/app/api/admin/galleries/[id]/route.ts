@@ -1,0 +1,77 @@
+import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { db, galleries } from "@/src/db";
+import { isAdminAuthenticated } from "@/src/lib/admin-auth";
+import { hashPassword } from "@/src/lib/auth";
+
+const patchSchema = z.object({
+  title: z.string().min(1).max(160).optional(),
+  visibility: z.enum(["public", "private"]).optional(),
+  password: z.string().max(256).optional(),
+  allowDownloads: z.boolean().optional(),
+  watermarkEnabled: z.boolean().optional(),
+});
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  if (!(await isAdminAuthenticated())) {
+    return NextResponse.json({ error: "Brak autoryzacji." }, { status: 401 });
+  }
+
+  const { id } = await context.params;
+  const existingRows = await db
+    .select()
+    .from(galleries)
+    .where(eq(galleries.id, id))
+    .limit(1);
+
+  const current = existingRows[0];
+  if (!current) {
+    return NextResponse.json({ error: "Nie znaleziono folderu." }, { status: 404 });
+  }
+
+  let data: z.infer<typeof patchSchema>;
+  try {
+    data = patchSchema.parse(await request.json());
+  } catch {
+    return NextResponse.json({ error: "Nieprawidłowe dane." }, { status: 400 });
+  }
+
+  const nextVisibility = data.visibility ?? current.visibility;
+  let nextPasswordHash = current.passwordHash;
+  let nextPasswordVersion = current.passwordVersion;
+
+  if (nextVisibility === "public") {
+    nextPasswordHash = null;
+    if (current.visibility !== "public") {
+      nextPasswordVersion += 1;
+    }
+  } else {
+    if (data.password && data.password.trim().length > 0) {
+      nextPasswordHash = hashPassword(data.password.trim());
+      nextPasswordVersion += 1;
+    } else if (!nextPasswordHash) {
+      return NextResponse.json(
+        { error: "Folder prywatny wymaga podania hasła." },
+        { status: 400 }
+      );
+    }
+  }
+
+  await db
+    .update(galleries)
+    .set({
+      title: data.title?.trim() ?? current.title,
+      visibility: nextVisibility,
+      passwordHash: nextPasswordHash,
+      passwordVersion: nextPasswordVersion,
+      allowDownloads: data.allowDownloads ?? current.allowDownloads,
+      watermarkEnabled: data.watermarkEnabled ?? current.watermarkEnabled,
+    })
+    .where(eq(galleries.id, id));
+
+  return NextResponse.json({ ok: true, passwordVersion: nextPasswordVersion });
+}
