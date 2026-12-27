@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
+import { z } from "zod";
 import { db, galleries, photos } from "@/src/db";
 import { isAdminAuthenticated } from "@/src/lib/admin-auth";
 import { processPhotoVariants } from "@/src/lib/images";
@@ -11,6 +12,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif"]);
+const deleteSchema = z.object({
+  photoIds: z
+    .array(z.string().trim().min(1).max(128))
+    .min(1)
+    .max(5000)
+    .refine((photoIds) => new Set(photoIds).size === photoIds.length),
+});
 
 export async function POST(
   request: Request,
@@ -128,4 +136,81 @@ export async function POST(
     { uploaded, failed },
     { status: uploaded.length > 0 ? 201 : 400 }
   );
+}
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  if (!(await isAdminAuthenticated())) {
+    return NextResponse.json({ error: "Brak autoryzacji." }, { status: 401 });
+  }
+
+  const { id } = await context.params;
+  let data: z.infer<typeof deleteSchema>;
+  try {
+    data = deleteSchema.parse(await request.json());
+  } catch {
+    return NextResponse.json(
+      { error: "Nieprawidłowa lista zaznaczonych zdjęć." },
+      { status: 400 }
+    );
+  }
+
+  const photoRows = await db
+    .select()
+    .from(photos)
+    .where(and(eq(photos.galleryId, id), inArray(photos.id, data.photoIds)));
+
+  if (photoRows.length !== data.photoIds.length) {
+    return NextResponse.json(
+      { error: "Nie znaleziono wszystkich zaznaczonych zdjęć w tym albumie." },
+      { status: 404 }
+    );
+  }
+
+  await db
+    .update(galleries)
+    .set({ coverPhotoId: null })
+    .where(
+      and(eq(galleries.id, id), inArray(galleries.coverPhotoId, data.photoIds))
+    );
+  await db
+    .delete(photos)
+    .where(and(eq(photos.galleryId, id), inArray(photos.id, data.photoIds)));
+
+  const storage = getStorageProvider();
+  const storageKeys = photoRows.flatMap((photo) =>
+    [
+      photo.storageKeyOrig,
+      photo.storageKeyThumb,
+      photo.storageKeyPreview,
+      photo.storageKeyWatermark,
+    ].filter((key): key is string => Boolean(key))
+  );
+  const cleanupResults = await Promise.allSettled(
+    storageKeys.map((key) => storage.delete(key))
+  );
+  const failedCleanupCount = cleanupResults.filter(
+    (result) => result.status === "rejected"
+  ).length;
+
+  if (failedCleanupCount > 0) {
+    for (const result of cleanupResults) {
+      if (result.status === "rejected") {
+        console.error("[BULK_PHOTO_DELETE_STORAGE_ERROR]", result.reason);
+      }
+    }
+
+    return NextResponse.json(
+      {
+        error: "Zdjęcia usunięto z albumu, ale nie udało się usunąć części plików.",
+        deletedCount: photoRows.length,
+        failedCleanupCount,
+      },
+      { status: 500 }
+    );
+  }
+
+  return NextResponse.json({ ok: true, deletedCount: photoRows.length });
 }

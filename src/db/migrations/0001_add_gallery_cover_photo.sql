@@ -1,0 +1,1 @@
+ALTER TABLE `galleries` ADD `cover_photo_id` text;

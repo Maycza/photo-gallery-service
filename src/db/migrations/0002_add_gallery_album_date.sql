@@ -1,0 +1,1 @@
+ALTER TABLE `galleries` ADD `album_date` text;

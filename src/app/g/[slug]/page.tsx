@@ -4,6 +4,8 @@ import { PasswordGate } from "@/src/components/PasswordGate";
 import { PhotoGrid } from "@/src/components/PhotoGrid";
 import { db, galleries, photos } from "@/src/db";
 import { hasGalleryAccess, isGalleryExpired } from "@/src/lib/auth";
+import { getAutomaticCoverPhoto } from "@/src/lib/gallery-cover";
+import { formatGalleryDate } from "@/src/lib/gallery-date";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +61,12 @@ export default async function GalleryPage({
     <PhotoGrid
       slug={gallery.slug}
       title={gallery.title}
+      coverPhotoId={
+        readyPhotos.find((photo) => photo.id === gallery.coverPhotoId)?.id ??
+        getAutomaticCoverPhoto(readyPhotos)?.id ??
+        null
+      }
+      date={formatGalleryDate(gallery.createdAt, gallery.albumDate)}
       photos={readyPhotos}
       allowDownloads={gallery.allowDownloads}
       watermarkEnabled={gallery.watermarkEnabled}

@@ -10,6 +10,8 @@ export const galleries = sqliteTable("galleries", {
   id: text("id").primaryKey(),
   slug: text("slug").notNull().unique(),
   title: text("title").notNull(),
+  coverPhotoId: text("cover_photo_id"),
+  albumDate: text("album_date"),
   visibility: text("visibility", { enum: ["public", "private"] })
     .notNull()
     .default("private"),

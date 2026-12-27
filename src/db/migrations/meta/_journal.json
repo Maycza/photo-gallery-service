@@ -8,6 +8,20 @@
       "when": 1798323438396,
       "tag": "0000_quick_skrulls",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798375639040,
+      "tag": "0001_add_gallery_cover_photo",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798375717579,
+      "tag": "0002_add_gallery_album_date",
+      "breakpoints": true
     }
   ]
 }

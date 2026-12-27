@@ -61,7 +61,11 @@ export default async function AdminGalleryDetailPage({
         </div>
       </header>
 
-      <AdminGalleryPhotos galleryId={gallery.id} photos={items} />
+      <AdminGalleryPhotos
+        galleryId={gallery.id}
+        coverPhotoId={gallery.coverPhotoId}
+        photos={items}
+      />
     </main>
   );
 }

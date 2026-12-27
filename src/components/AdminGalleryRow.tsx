@@ -9,6 +9,7 @@ type Props = {
     id: string;
     slug: string;
     title: string;
+    albumDate: string | null;
     visibility: "public" | "private";
     passwordVersion: number;
     allowDownloads: boolean;
@@ -21,6 +22,7 @@ type Props = {
 export function AdminGalleryRow({ gallery, photoCount, errorCount }: Props) {
   const router = useRouter();
   const [visibility, setVisibility] = useState(gallery.visibility);
+  const [albumDate, setAlbumDate] = useState(gallery.albumDate ?? "");
   const [allowDownloads, setAllowDownloads] = useState(gallery.allowDownloads);
   const [watermarkEnabled, setWatermarkEnabled] = useState(gallery.watermarkEnabled);
   const [password, setPassword] = useState("");
@@ -38,6 +40,7 @@ export function AdminGalleryRow({ gallery, photoCount, errorCount }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           visibility,
+          albumDate: albumDate || null,
           allowDownloads,
           watermarkEnabled,
           ...(password.trim() ? { password: password.trim() } : {}),
@@ -130,7 +133,18 @@ export function AdminGalleryRow({ gallery, photoCount, errorCount }: Props) {
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <label className="flex flex-col gap-1 text-xs text-neutral-400">
+          Data albumu
+          <input
+            type="date"
+            value={albumDate}
+            onChange={(e) => setAlbumDate(e.target.value)}
+            className="rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-white"
+          />
+          <span>Puste pole przywraca datę utworzenia.</span>
+        </label>
+
         <select
           value={visibility}
           onChange={(e) => setVisibility(e.target.value as "public" | "private")}

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
-import { db, photos } from "@/src/db";
+import { db, galleries, photos } from "@/src/db";
 import { isAdminAuthenticated } from "@/src/lib/admin-auth";
 import { getStorageProvider } from "@/src/lib/storage/local";
 
@@ -26,6 +26,11 @@ export async function DELETE(
   if (!photo) {
     return NextResponse.json({ error: "Nie znaleziono zdjęcia." }, { status: 404 });
   }
+
+  await db
+    .update(galleries)
+    .set({ coverPhotoId: null })
+    .where(and(eq(galleries.id, id), eq(galleries.coverPhotoId, photoId)));
 
   await db
     .delete(photos)

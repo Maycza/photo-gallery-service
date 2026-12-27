@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, galleries, photos } from "@/src/db";
 import { isAdminAuthenticated } from "@/src/lib/admin-auth";
@@ -11,6 +11,8 @@ export const dynamic = "force-dynamic";
 
 const patchSchema = z.object({
   title: z.string().min(1).max(160).optional(),
+  coverPhotoId: z.string().min(1).max(128).nullable().optional(),
+  albumDate: z.iso.date().nullable().optional(),
   visibility: z.enum(["public", "private"]).optional(),
   password: z.string().max(256).optional(),
   allowDownloads: z.boolean().optional(),
@@ -44,6 +46,27 @@ export async function PATCH(
     return NextResponse.json({ error: "Nieprawidłowe dane." }, { status: 400 });
   }
 
+  if (data.coverPhotoId) {
+    const coverRows = await db
+      .select({ id: photos.id })
+      .from(photos)
+      .where(
+        and(
+          eq(photos.id, data.coverPhotoId),
+          eq(photos.galleryId, id),
+          eq(photos.status, "ready")
+        )
+      )
+      .limit(1);
+
+    if (!coverRows[0]) {
+      return NextResponse.json(
+        { error: "Okładka musi być gotowym zdjęciem z tego albumu." },
+        { status: 400 }
+      );
+    }
+  }
+
   const nextVisibility = data.visibility ?? current.visibility;
   let nextPasswordHash = current.passwordHash;
   let nextPasswordVersion = current.passwordVersion;
@@ -74,6 +97,10 @@ export async function PATCH(
       passwordVersion: nextPasswordVersion,
       allowDownloads: data.allowDownloads ?? current.allowDownloads,
       watermarkEnabled: data.watermarkEnabled ?? current.watermarkEnabled,
+      ...(data.coverPhotoId !== undefined
+        ? { coverPhotoId: data.coverPhotoId }
+        : {}),
+      ...(data.albumDate !== undefined ? { albumDate: data.albumDate } : {}),
     })
     .where(eq(galleries.id, id));
 

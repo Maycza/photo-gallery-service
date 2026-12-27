@@ -52,11 +52,7 @@ type CentralRecord = {
   dosDate: number;
 };
 
-export async function GET(
-  _request: Request,
-  context: { params: Promise<{ slug: string }> }
-) {
-  const { slug } = await context.params;
+async function createZipResponse(slug: string, requestedPhotoIds?: string[]) {
   const normalizedSlug = slug.trim().toLowerCase();
 
   const galleryRows = await db
@@ -88,9 +84,20 @@ export async function GET(
     .where(eq(photos.galleryId, gallery.id))
     .orderBy(asc(photos.sortOrder));
 
-  const readyPhotos = photoRows.filter((p) => p.status === "ready");
+  const selectedIds = requestedPhotoIds ? new Set(requestedPhotoIds) : null;
+  const readyPhotos = photoRows.filter(
+    (photo) =>
+      photo.status === "ready" &&
+      (!selectedIds || selectedIds.has(photo.id))
+  );
   if (readyPhotos.length === 0) {
     return NextResponse.json({ error: "Brak gotowych zdjęć do pobrania." }, { status: 404 });
+  }
+  if (requestedPhotoIds && readyPhotos.length !== requestedPhotoIds.length) {
+    return NextResponse.json(
+      { error: "Nie znaleziono wszystkich zaznaczonych zdjęć w tym albumie." },
+      { status: 404 }
+    );
   }
 
   const storage = getStorageProvider();
@@ -239,9 +246,56 @@ export async function GET(
     status: 200,
     headers: {
       "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="${safeSlug}.zip"`,
+      "Content-Disposition": `attachment; filename="${safeSlug}${requestedPhotoIds ? "-wybrane" : ""}.zip"`,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  const { slug } = await context.params;
+  return createZipResponse(slug);
+}
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  let formData: FormData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return NextResponse.json(
+      { error: "Nieprawidłowy formularz pobierania." },
+      { status: 400 }
+    );
+  }
+
+  const photoIdsValue = formData.get("photoIds");
+  if (typeof photoIdsValue !== "string" || photoIdsValue.length > 650_000) {
+    return NextResponse.json(
+      { error: "Nieprawidłowa lista zaznaczonych zdjęć." },
+      { status: 400 }
+    );
+  }
+
+  const photoIds = photoIdsValue.split(",");
+  if (
+    photoIds.length === 0 ||
+    photoIds.length > 5000 ||
+    photoIds.some((id) => id.length === 0 || id.length > 128) ||
+    new Set(photoIds).size !== photoIds.length
+  ) {
+    return NextResponse.json(
+      { error: "Nieprawidłowa lista zaznaczonych zdjęć." },
+      { status: 400 }
+    );
+  }
+
+  const { slug } = await context.params;
+  return createZipResponse(slug, photoIds);
 }

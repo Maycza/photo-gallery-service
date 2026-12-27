@@ -1,15 +1,18 @@
 import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db, downloadLogs, galleries, photos } from "@/src/db";
-import { hasGalleryAccess } from "@/src/lib/auth";
+import { hasGalleryAccess, isGalleryExpired } from "@/src/lib/auth";
+import { getAutomaticCoverPhoto } from "@/src/lib/gallery-cover";
 import { detectMimeTypeFromKey } from "@/src/lib/images";
 import { getStorageProvider } from "@/src/lib/storage/local";
 
-type Variant = "thumb" | "preview" | "orig";
+type Variant = "thumb" | "preview" | "orig" | "cover";
 
 function parseVariant(raw: string | null): Variant {
-  if (raw === "orig" || raw === "preview" || raw === "thumb") return raw;
+  if (raw === "orig" || raw === "preview" || raw === "thumb" || raw === "cover") {
+    return raw;
+  }
   return "preview";
 }
 
@@ -48,8 +51,35 @@ export async function GET(
     return NextResponse.json({ error: "Nie znaleziono folderu." }, { status: 404 });
   }
 
+  let isSelectedCover = false;
+  if (variant === "cover") {
+    const readyPhotos = await db
+      .select({
+        id: photos.id,
+        width: photos.width,
+        height: photos.height,
+      })
+      .from(photos)
+      .where(and(eq(photos.galleryId, gallery.id), eq(photos.status, "ready")))
+      .orderBy(asc(photos.sortOrder));
+    const selectedCoverId =
+      readyPhotos.find((readyPhoto) => readyPhoto.id === gallery.coverPhotoId)?.id ??
+      getAutomaticCoverPhoto(readyPhotos)?.id;
+    isSelectedCover = selectedCoverId === photo.id;
+
+    if (!isSelectedCover) {
+      return NextResponse.json(
+        { error: "Nie znaleziono zdjęcia okładkowego." },
+        { status: 404 }
+      );
+    }
+  }
+
   const allowed = await hasGalleryAccess(gallery);
-  if (!allowed) {
+  const isPublicCover =
+    variant === "cover" && isSelectedCover &&
+    !isGalleryExpired(gallery);
+  if (!allowed && !isPublicCover) {
     return NextResponse.json({ error: "Brak dostępu do folderu." }, { status: 401 });
   }
 
@@ -62,7 +92,7 @@ export async function GET(
       );
     }
     storageKey = photo.storageKeyOrig;
-  } else if (variant === "thumb") {
+  } else if (variant === "thumb" || variant === "cover") {
     storageKey = photo.storageKeyThumb;
   } else {
     storageKey =
@@ -94,7 +124,7 @@ export async function GET(
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set(
     "Cache-Control",
-    gallery.visibility === "public" && variant !== "orig"
+    (gallery.visibility === "public" || isPublicCover) && variant !== "orig"
       ? "public, max-age=86400, stale-while-revalidate=604800"
       : "private, max-age=3600"
   );
