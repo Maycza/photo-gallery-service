@@ -358,7 +358,7 @@ export function AdminGalleryPhotos({ galleryId, coverPhotoId, photos }: Props) {
             )}
           </div>
 
-          <div className="columns-2 gap-4 sm:columns-3 md:columns-4 xl:columns-5">
+          <div className="columns-2 gap-4 sm:columns-2 md:columns-3 xl:columns-4">
             {photos.map((p) => (
               <div
                 key={p.id}

@@ -19,7 +19,8 @@ type LayoutRow = {
 };
 
 const ROW_GAP = 12;
-const TARGET_ROW_HEIGHT = 240;
+const TARGET_ROW_HEIGHT = 300;
+const MAX_PHOTOS_PER_ROW = 7;
 
 function getJustifiedRows(
   photos: GalleryPhotoItem[],
@@ -34,8 +35,12 @@ function getJustifiedRows(
     const totalAspect = items.reduce((total, item) => total + item.aspect, 0);
     const availableWidth = width - ROW_GAP * (items.length - 1);
     const naturalHeight = availableWidth / totalAspect;
+    const maxLastRowHeight =
+      rows.length > 0
+        ? Math.min(rows[rows.length - 1].height, TARGET_ROW_HEIGHT * 1.5)
+        : TARGET_ROW_HEIGHT;
     const height = isLast
-      ? Math.min(TARGET_ROW_HEIGHT, naturalHeight)
+      ? Math.min(maxLastRowHeight, naturalHeight)
       : naturalHeight;
     const photoWidth = isLast ? totalAspect * height : availableWidth;
 
@@ -58,7 +63,14 @@ function getJustifiedRows(
 
     const candidateHeight =
       (width - ROW_GAP * (pending.length - 1)) / aspectTotal;
-    if (candidateHeight >= TARGET_ROW_HEIGHT) return;
+    if (candidateHeight >= TARGET_ROW_HEIGHT) {
+      if (pending.length >= MAX_PHOTOS_PER_ROW) {
+        finishRow(pending, false);
+        pending = [];
+        aspectTotal = 0;
+      }
+      return;
+    }
 
     const last = pending[pending.length - 1];
     const previousItems = pending.slice(0, -1);
@@ -192,7 +204,7 @@ export function PhotoGrid({
 
       <section
         id="album-photos"
-        className="mx-auto max-w-7xl scroll-mt-6 px-4 py-10 sm:px-6 sm:py-14"
+        className="mx-auto w-[90vw] max-w-none scroll-mt-6 py-10 sm:py-14"
       >
         <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-neutral-800 pb-6">
           <div>
@@ -312,7 +324,7 @@ export function PhotoGrid({
                       className="group absolute inset-0 block h-full w-full focus:outline-none focus:ring-2 focus:ring-white"
                     >
                       <img
-                        src={`/api/photos/${photo.id}/file?variant=thumb`}
+                        src={`/api/photos/${photo.id}/file?variant=preview`}
                         alt={photo.filenameOrig}
                         loading="lazy"
                         className="h-full w-full object-contain transition-opacity duration-300 group-hover:opacity-90"

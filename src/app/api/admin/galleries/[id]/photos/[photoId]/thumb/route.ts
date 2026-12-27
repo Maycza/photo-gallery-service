@@ -18,7 +18,7 @@ export async function GET(
 
   const { id, photoId } = await context.params;
   const rows = await db
-    .select({ storageKeyThumb: photos.storageKeyThumb })
+    .select({ storageKeyPreview: photos.storageKeyPreview })
     .from(photos)
     .where(and(eq(photos.id, photoId), eq(photos.galleryId, id)))
     .limit(1);
@@ -29,12 +29,12 @@ export async function GET(
 
   try {
     const storage = getStorageProvider();
-    const info = await storage.stat(rows[0].storageKeyThumb);
+    const info = await storage.stat(rows[0].storageKeyPreview);
     if (!info.exists) {
       return NextResponse.json({ error: "Brak pliku miniatury." }, { status: 404 });
     }
 
-    const nodeStream = await storage.getStream(rows[0].storageKeyThumb);
+    const nodeStream = await storage.getStream(rows[0].storageKeyPreview);
     const webStream = Readable.toWeb(nodeStream) as unknown as ReadableStream<Uint8Array>;
 
     return new NextResponse(webStream, {
