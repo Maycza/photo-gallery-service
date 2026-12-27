@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { db, galleries } from "@/src/db";
+import { db, galleries, photos } from "@/src/db";
 import { isAdminAuthenticated } from "@/src/lib/admin-auth";
 import { hashPassword } from "@/src/lib/auth";
+import { getStorageProvider } from "@/src/lib/storage/local";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const patchSchema = z.object({
   title: z.string().min(1).max(160).optional(),
@@ -74,4 +78,51 @@ export async function PATCH(
     .where(eq(galleries.id, id));
 
   return NextResponse.json({ ok: true, passwordVersion: nextPasswordVersion });
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  if (!(await isAdminAuthenticated())) {
+    return NextResponse.json({ error: "Brak autoryzacji." }, { status: 401 });
+  }
+
+  const { id } = await context.params;
+  const existingRows = await db
+    .select({ id: galleries.id })
+    .from(galleries)
+    .where(eq(galleries.id, id))
+    .limit(1);
+
+  if (!existingRows[0]) {
+    return NextResponse.json({ error: "Nie znaleziono folderu." }, { status: 404 });
+  }
+
+  const galleryPhotos = await db
+    .select({
+      storageKeyOrig: photos.storageKeyOrig,
+      storageKeyThumb: photos.storageKeyThumb,
+      storageKeyPreview: photos.storageKeyPreview,
+      storageKeyWatermark: photos.storageKeyWatermark,
+    })
+    .from(photos)
+    .where(eq(photos.galleryId, id));
+
+  await db.delete(photos).where(eq(photos.galleryId, id));
+  await db.delete(galleries).where(eq(galleries.id, id));
+
+  const storage = getStorageProvider();
+  const keys = galleryPhotos.flatMap((p) =>
+    [
+      p.storageKeyOrig,
+      p.storageKeyThumb,
+      p.storageKeyPreview,
+      p.storageKeyWatermark,
+    ].filter((k): k is string => Boolean(k))
+  );
+
+  await Promise.allSettled(keys.map((key) => storage.delete(key)));
+
+  return NextResponse.json({ ok: true, deletedPhotos: galleryPhotos.length });
 }

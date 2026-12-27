@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
+import { AdminGalleryPhotos } from "@/src/components/AdminGalleryPhotos";
 import { AdminLoginForm } from "@/src/components/AdminLoginForm";
+import { AdminLogoutButton } from "@/src/components/AdminLogoutButton";
 import { db, galleries, photos } from "@/src/db";
 import { isAdminAuthenticated } from "@/src/lib/admin-auth";
 
@@ -22,57 +24,44 @@ export default async function AdminGalleryDetailPage({
   if (!gallery) notFound();
 
   const items = await db
-    .select()
+    .select({
+      id: photos.id,
+      filenameOrig: photos.filenameOrig,
+      width: photos.width,
+      height: photos.height,
+      bytesOrig: photos.bytesOrig,
+      status: photos.status,
+    })
     .from(photos)
     .where(eq(photos.galleryId, gallery.id))
     .orderBy(asc(photos.sortOrder));
 
   return (
     <main className="mx-auto min-h-dvh max-w-6xl px-4 py-8 sm:px-6">
-      <header className="mb-6 flex items-center justify-between border-b border-neutral-800 pb-4">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-neutral-800 pb-4">
         <div>
           <Link href="/admin" className="text-xs text-neutral-400 hover:text-white">
             ← Wróć do listy folderów
           </Link>
           <h1 className="mt-1 text-2xl font-semibold text-white">{gallery.title}</h1>
+          <p className="text-xs text-neutral-400">
+            /g/{gallery.slug} • {items.length} zdjęć
+          </p>
         </div>
-        <span className="text-sm text-neutral-400">{items.length} pozycji</span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/g/${gallery.slug}`}
+            target="_blank"
+            className="rounded-lg border border-neutral-700 px-3.5 py-2 text-sm text-neutral-200 hover:bg-neutral-800"
+          >
+            Otwórz link
+          </Link>
+          <AdminLogoutButton />
+        </div>
       </header>
 
-      <div className="overflow-x-auto rounded-xl border border-neutral-800">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-neutral-800 bg-neutral-900 text-neutral-400">
-            <tr>
-              <th className="px-4 py-3">Plik</th>
-              <th className="px-4 py-3">Wymiary</th>
-              <th className="px-4 py-3">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-neutral-800 bg-neutral-950">
-            {items.map((p) => (
-              <tr key={p.id}>
-                <td className="px-4 py-2.5 text-neutral-200">{p.filenameOrig}</td>
-                <td className="px-4 py-2.5 text-neutral-400">
-                  {p.width}×{p.height}
-                </td>
-                <td className="px-4 py-2.5">
-                  <span
-                    className={
-                      p.status === "ready"
-                        ? "text-emerald-400"
-                        : p.status === "error"
-                          ? "text-red-400"
-                          : "text-amber-400"
-                    }
-                  >
-                    {p.status}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <AdminGalleryPhotos galleryId={gallery.id} photos={items} />
     </main>
   );
 }

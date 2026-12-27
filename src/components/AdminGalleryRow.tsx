@@ -25,34 +25,77 @@ export function AdminGalleryRow({ gallery, photoCount, errorCount }: Props) {
   const [watermarkEnabled, setWatermarkEnabled] = useState(gallery.watermarkEnabled);
   const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   async function save() {
     setSaving(true);
     setMessage(null);
 
-    const res = await fetch(`/api/admin/galleries/${gallery.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        visibility,
-        allowDownloads,
-        watermarkEnabled,
-        ...(password.trim() ? { password: password.trim() } : {}),
-      }),
-    });
+    try {
+      const res = await fetch(`/api/admin/galleries/${gallery.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          visibility,
+          allowDownloads,
+          watermarkEnabled,
+          ...(password.trim() ? { password: password.trim() } : {}),
+        }),
+      });
 
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    setSaving(false);
+      if (res.status === 401) {
+        router.refresh();
+        return;
+      }
 
-    if (!res.ok) {
-      setMessage(data.error ?? "Błąd zapisu.");
-      return;
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setMessage({ type: "err", text: data.error ?? "Błąd zapisu." });
+        return;
+      }
+
+      setPassword("");
+      setMessage({ type: "ok", text: "Zapisano." });
+      router.refresh();
+    } catch {
+      setMessage({ type: "err", text: "Błąd połączenia z serwerem." });
+    } finally {
+      setSaving(false);
     }
+  }
 
-    setPassword("");
-    setMessage("Zapisano.");
-    router.refresh();
+  async function removeAlbum() {
+    const confirmed = window.confirm(
+      `Usunąć album „${gallery.title}” razem ze wszystkimi zdjęciami (${photoCount})? Tej operacji nie da się cofnąć.`
+    );
+    if (!confirmed) return;
+
+    setDeleting(true);
+    setMessage(null);
+
+    try {
+      const res = await fetch(`/api/admin/galleries/${gallery.id}`, {
+        method: "DELETE",
+      });
+
+      if (res.status === 401) {
+        router.refresh();
+        return;
+      }
+
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setMessage({ type: "err", text: data.error ?? "Nie udało się usunąć albumu." });
+        return;
+      }
+
+      router.refresh();
+    } catch {
+      setMessage({ type: "err", text: "Błąd połączenia z serwerem." });
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -70,13 +113,21 @@ export function AdminGalleryRow({ gallery, photoCount, errorCount }: Props) {
             {gallery.passwordVersion}
           </p>
         </div>
-        <Link
-          href={`/g/${gallery.slug}`}
-          target="_blank"
-          className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
-        >
-          Otwórz link
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href={`/admin/${gallery.id}`}
+            className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
+          >
+            Zdjęcia
+          </Link>
+          <Link
+            href={`/g/${gallery.slug}`}
+            target="_blank"
+            className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
+          >
+            Otwórz link
+          </Link>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -117,16 +168,35 @@ export function AdminGalleryRow({ gallery, photoCount, errorCount }: Props) {
         </label>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={saving || deleting}
+            className="rounded-lg bg-white px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-neutral-200 disabled:opacity-50"
+          >
+            {saving ? "Zapisywanie…" : "Zapisz zmiany"}
+          </button>
+          {message && (
+            <span
+              className={`text-sm ${
+                message.type === "err" ? "text-red-400" : "text-emerald-400"
+              }`}
+            >
+              {message.text}
+            </span>
+          )}
+        </div>
+
         <button
           type="button"
-          onClick={save}
-          disabled={saving}
-          className="rounded-lg bg-white px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-neutral-200 disabled:opacity-50"
+          onClick={() => void removeAlbum()}
+          disabled={deleting || saving}
+          className="rounded-lg border border-red-900/70 px-3.5 py-2 text-sm text-red-400 hover:bg-red-950/60 disabled:opacity-50"
         >
-          {saving ? "Zapisywanie…" : "Zapisz zmiany"}
+          {deleting ? "Usuwanie…" : "Usuń album"}
         </button>
-        {message && <span className="text-sm text-neutral-300">{message}</span>}
       </div>
     </div>
   );
