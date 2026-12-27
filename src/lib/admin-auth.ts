@@ -17,9 +17,10 @@ function getAdminSecret(): string {
 }
 
 export function verifyAdminPassword(password: string): boolean {
-  const hash = process.env.ADMIN_PASSWORD_HASH;
-  if (!hash) return false;
-  return verifyPassword(password, hash);
+  const raw = process.env.ADMIN_PASSWORD_HASH?.trim();
+  if (!raw) return false;
+  const normalized = raw.split(":").join("$");
+  return verifyPassword(password, normalized);
 }
 
 function sign(payloadB64: string): string {
